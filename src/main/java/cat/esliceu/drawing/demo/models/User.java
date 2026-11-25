@@ -2,11 +2,12 @@ package cat.esliceu.drawing.demo.models;
 
 public class User {
 
+    private int id;
     private final String username;
     private String name;
     private String password;
 
-    public User(String name, String username, String password) {
+    public User(int id, String name, String username, String password) {
         this.name = name;
         this.username = username;
         this.password = password;

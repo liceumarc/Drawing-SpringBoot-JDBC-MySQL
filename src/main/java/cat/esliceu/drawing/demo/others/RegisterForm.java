@@ -14,7 +14,7 @@ public class RegisterForm {
     private String username;
 
     @NotBlank(message = "La contraseña es obligatoria")
-    @Size(min = 5, max = 10, message = "La contraseña debe tener entre 5 y 10 caracteres")
+    @Size(min = 5, max = 20, message = "La contraseña debe tener entre 5 y 10 caracteres")
     @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).+$", message = "La contraseña debe incluir mayúscula, minúscula y número")
     private String password;
 

@@ -9,22 +9,20 @@ import org.springframework.stereotype.Service;
 @Service
 public class RegisterService {
 
-    private static final Logger log = LoggerFactory.getLogger(RegisterService.class);
-
     private final UserRepo userRepo;
 
     public RegisterService(UserRepo userRepo) {
         this.userRepo = userRepo;
     }
 
+    /* Tiene que mirar si existe un usuario con el mismo username */
+    /* Crea el usuario */
     public boolean register(String name, String username, String password) {
-        User user = new User(name.trim(), username.trim(), password);
-        boolean registered = userRepo.register(user);
-        if (registered) {
-            log.info("New user registered: {}", user.getUsername());
-        } else {
-            log.warn("Registration rejected, username already exists: {}", user.getUsername());
-        }
-        return registered;
+        boolean exists = userRepo.existsByUserName(username);
+        if (!exists) return false;
+
+        User user = new User(-1, name, username, password);
+        userRepo.register(user);
+        return true;
     }
 }
