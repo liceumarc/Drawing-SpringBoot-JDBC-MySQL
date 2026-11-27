@@ -2,11 +2,14 @@ package cat.esliceu.drawing.demo.repository;
 
 import cat.esliceu.drawing.demo.models.Drawing;
 import cat.esliceu.drawing.demo.models.DrawingElement;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -14,23 +17,34 @@ import java.util.concurrent.ConcurrentMap;
 @Repository
 public class DrawingRepoImpl implements DrawingRepo {
 
-    private static final Comparator<Drawing> NEWEST_FIRST = Comparator.comparing(Drawing::getId).reversed();
-    private final ObjectMapper objectMapper;
-    private final ConcurrentMap<Long, Drawing> drawings = new ConcurrentHashMap<>();
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    Drawing drawings = new HashMap<Drawing, >();
     private long nextId = 1;
 
+    private final ObjectMapper objectMapper;
     public DrawingRepoImpl(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
 
     @Override
     public Drawing save(Drawing drawing) {
-        if (drawing.getId() == null) {
-            drawing.setId(nextId++);
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO drawings (name, width, height, object_count, json) VALUES (?,?,?,?,?)",
+                    drawing.getName(),
+                    drawing.getWidth(),
+                    drawing.getHeight(),
+                    drawing.getObjectCount(),
+                    drawing.getJson()
+            );
+            return null;
+        } catch (Exception e) {
+            return null;
         }
-        System.out.println(drawing);
-        drawings.put(drawing.getId(), drawing);
-        return drawing;
+
     }
 
     @Override

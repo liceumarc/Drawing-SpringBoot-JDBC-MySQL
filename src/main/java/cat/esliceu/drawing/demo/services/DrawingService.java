@@ -27,7 +27,6 @@ public class DrawingService {
         return drawingRepo.findByOwner(username);
     }
 
-
     public List<GalleryEntry> findGallery(String currentUsername) {
         return drawingRepo.findAll().stream()
                 .map(drawing -> new GalleryEntry(
@@ -63,6 +62,7 @@ public class DrawingService {
                 form.getHeight(),
                 form.getObjectCount(),
                 form.getDrawingJson());
+
         drawingRepo.save(drawing);
         return drawing;
     }

@@ -15,11 +15,9 @@ public class RegisterService {
         this.userRepo = userRepo;
     }
 
-    /* Tiene que mirar si existe un usuario con el mismo username */
-    /* Crea el usuario */
     public boolean register(String name, String username, String password) {
         boolean exists = userRepo.existsByUserName(username);
-        if (!exists) return false;
+        if (exists) return false;
 
         User user = new User(-1, name, username, password);
         userRepo.register(user);
