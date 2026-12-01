@@ -1,48 +1,36 @@
 package cat.esliceu.drawing.demo.repository;
 
 import cat.esliceu.drawing.demo.models.Drawing;
-import cat.esliceu.drawing.demo.models.DrawingVersion;
 
 import java.util.List;
 
 public interface DrawingRepo {
 
-    /*
-        Dibujos : crear un dibujo, encontrar un dibujo,
-        encontrar la lista de dibujos de un usuario, modificar el dibujo
-    */
+    /* Persists a new drawing and returns its
+    MySQL-generated id for later operations. */
     Long create(Drawing drawing);
-    Drawing findById(Long id, Long UserId);
-    List<Drawing> findByUser(Long userId);
-    boolean update(Drawing drawing, Long UserId);
 
-    /*
-        Papelera : La papelera es una lista de dibujos en un estado
-    */
-    List<Drawing> findTrash(Long userId);
-    boolean moveToTrash(Long drawingId, Long userId);
-    boolean restore(Long drawingId, Long userId);
-    boolean deletePermanent(Long drawingId, Long userId);
+    /* Finds a drawing visible to this user;
+    null means it does not exist or is not accessible. */
+    Drawing findVisibleById(Long id, Long userId);
 
-    /*
-        Versiones : Lista de versiones de los dibujos
-    */
+    /* Lists this user's active drawings so
+    the personal drawings page can display them. */
+    List<Drawing> findByOwner(Long userId);
 
-    List<DrawingVersion> findVersions(Long drawingId, Long userId);
-    DrawingVersion findVersion(Long drawingId, int version, Long userId);
-    boolean restoreVersion(Long drawingId, int version, Long userId);
+    /* Lists active drawings the user may see so the gallery
+    does not expose private drawings. */
+    List<Drawing> findVisibleTo(Long userId);
 
-    /*
-        Compartir : Compartir dibujos
-    */
+    /* Returns the owner's display name for gallery entries,
+    or null if that user is missing. */
+    String findAuthorName(Long ownerId);
 
-    boolean share(Long drawingId, Long userId, String permission);
-    boolean removeSharing(Long drawingId, Long userId);
-    List<Drawing> findSharedWithUser(Long userId);
-    List<Drawing> findPublic();
+    /* Saves changes only when the drawing belongs to the owner;
+    true means one row was updated. */
+    boolean update(Drawing drawing, Long ownerId);
 
-    /*
-        Copiar
-    */
-    Long copy(Long drawingId, Long newOwnerId);
+    /* Marks the owner's active drawing as trashed
+    without deleting it; true means one row changed. */
+    boolean moveToTrash(Long drawingId, Long ownerId);
 }

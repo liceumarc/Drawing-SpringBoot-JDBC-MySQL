@@ -1,11 +1,11 @@
 package cat.esliceu.drawing.demo.services;
 
 import cat.esliceu.drawing.demo.models.Drawing;
+import cat.esliceu.drawing.demo.models.GalleryEntry;
 import cat.esliceu.drawing.demo.models.User;
 import cat.esliceu.drawing.demo.others.DrawingAccessDeniedException;
 import cat.esliceu.drawing.demo.others.DrawingForm;
 import cat.esliceu.drawing.demo.others.DrawingNotFoundException;
-import cat.esliceu.drawing.demo.models.GalleryEntry;
 import cat.esliceu.drawing.demo.repository.DrawingRepo;
 import cat.esliceu.drawing.demo.repository.UserRepo;
 import org.springframework.stereotype.Service;
@@ -24,21 +24,23 @@ public class DrawingService {
     }
 
     public List<Drawing> findMine(String username) {
-        return drawingRepo.findByOwner(username);
+        return drawingRepo.findByOwner(getUserId(username));
     }
 
     public List<GalleryEntry> findGallery(String currentUsername) {
-        return drawingRepo.findAll().stream()
+        Long currentUserId = getUserId(currentUsername);
+
+        return drawingRepo.findVisibleTo(currentUserId)
+                .stream()
                 .map(drawing -> new GalleryEntry(
                         drawing,
-                        getAuthorName(drawing.getOwner()),
-                        isOwner(drawing, currentUsername)))
+                        getAuthorName(drawing.getOwnerId()),
+                        isOwner(drawing, currentUserId)))
                 .toList();
     }
 
-
-    public Drawing getById(long id) {
-        Drawing drawing = drawingRepo.findById(id);
+    public Drawing getById(long id, String username) {
+        Drawing drawing = drawingRepo.findVisibleById(id, getUserId(username));
         if (drawing == null) {
             throw new DrawingNotFoundException(id);
         }
@@ -46,24 +48,28 @@ public class DrawingService {
     }
 
     public boolean isOwner(Drawing drawing, String username) {
-        return drawing.getOwner().equals(username);
+        return isOwner(drawing, getUserId(username));
     }
 
-    public String getAuthorName(String username) {
-        User user = userRepo.findByUserName(username);
-        return user != null ? user.getName() : username;
+    public String getAuthorName(Long ownerId) {
+        String authorName = drawingRepo.findAuthorName(ownerId);
+        if (authorName == null) {
+            throw new IllegalStateException("Drawing owner does not exist: " + ownerId);
+        }
+        return authorName;
     }
 
     public Drawing create(String username, DrawingForm form) {
+        Long ownerId = getUserId(username);
         Drawing drawing = new Drawing(
                 resolveName(form.getName()),
-                username,
+                ownerId,
                 form.getWidth(),
                 form.getHeight(),
                 form.getObjectCount(),
                 form.getDrawingJson());
 
-        drawingRepo.save(drawing);
+        drawing.setId(drawingRepo.create(drawing));
         return drawing;
     }
 
@@ -75,21 +81,39 @@ public class DrawingService {
                 form.getHeight(),
                 form.getObjectCount(),
                 form.getDrawingJson());
-        drawingRepo.save(drawing);
+        if (!drawingRepo.update(drawing, drawing.getOwnerId())) {
+            throw new DrawingNotFoundException(id);
+        }
         return drawing;
     }
 
     public void delete(long id, String username) {
         getOwnedDrawing(id, username);
-        drawingRepo.deleteById(id);
+        if (!drawingRepo.moveToTrash(id, getUserId(username))) {
+            throw new DrawingNotFoundException(id);
+        }
     }
 
     private Drawing getOwnedDrawing(long id, String username) {
-        Drawing drawing = getById(id);
+        Drawing drawing = getById(id, username);
         if (!isOwner(drawing, username)) {
             throw new DrawingAccessDeniedException(id, username);
         }
         return drawing;
+    }
+
+    private Long getUserId(String username) {
+        User user = userRepo.findByUserName(username);
+
+        if (user == null) {
+            throw new IllegalStateException("Authenticated user does not exist: " + username);
+        }
+
+        return (long) user.getId();
+    }
+
+    private boolean isOwner(Drawing drawing, Long userId) {
+        return drawing.getOwnerId().equals(userId);
     }
 
     private String resolveName(String name) {

@@ -1,12 +1,16 @@
 package cat.esliceu.drawing.demo.repository;
 
 import cat.esliceu.drawing.demo.models.Drawing;
-import cat.esliceu.drawing.demo.models.DrawingVersion;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Objects;
 
 @Repository
 public class DrawingRepoImpl implements DrawingRepo {
@@ -14,119 +18,109 @@ public class DrawingRepoImpl implements DrawingRepo {
     @Autowired
     JdbcTemplate jdbcTemplate;
 
-
     @Override
     public Long create(Drawing drawing) {
-
-        return 0L;
-    }
-
-    @Override
-    public Drawing findById(Long id, Long UserId) {
         try {
-            return jdbcTemplate.queryForObject(
-                    "SELECT * FROM drawings WHERE id = ?",
-                    (rs, rn) -> new Drawing(
-                            rs.getLong("id"),
-                            rs.getString("name"),
-                            rs.getLong("owner_id"),
-                            rs.getInt("width"),
-                            rs.getInt("height"),
-                            rs.getInt("object_count"),
-                            rs.getString("json"),
-                            rs.getInt("version_actual"),
-                            rs.getBoolean("public"),
-                            rs.getBoolean("bin"),
-                            rs.getTimestamp("created_at").toLocalDateTime(),
-                            rs.getTimestamp("update_at").toLocalDateTime()
-                    ),
-                    id
+            jdbcTemplate.update(
+                    "INSERT INTO drawings (name, owner_id, width, height, object_count, `json`) " +
+                            "VALUES (?, ?, ?, ?, ?, ?)",
+                    drawing.getName(),
+                    drawing.getOwnerId(),
+                    drawing.getWidth(),
+                    drawing.getHeight(),
+                    drawing.getObjectCount(),
+                    drawing.getJson()
             );
-    } catch (EmptyResultDataAccessException e){
-        return null;
+
+            return jdbcTemplate.queryForObject(
+                    "SELECT LAST_INSERT_ID()",
+                    Long.class
+            );
+
+        } catch (Exception e) {
+            throw new RuntimeException("Error creating drawing", e);
         }
     }
 
     @Override
-    public List<Drawing> findByUser(Long userId) {
-        try {
-            return jdbcTemplate.query(
-                    "SELECT * FROM drawings WHERE owner_id = ?",
-                    (rs, rn) -> new Drawing(
-                            rs.getLong("id"),
-                            rs.getString("name"),
-                            rs.getInt("owner_id"),
-                            rs.getInt("width"),
-                            rs.getInt("height"),
-                            rs.getInt("object_count")
-                    )
-            )
-        }
-        return List.of();
+    public Drawing findVisibleById(Long id, Long userId) {
+        List<Drawing> drawings = jdbcTemplate.query(
+                "SELECT * FROM drawings WHERE id = ? AND `bin` = FALSE AND (owner_id = ? OR `public` = TRUE)",
+                (rs, rowNumber) -> mapDrawing(rs),
+                id,
+                userId
+        );
+        return drawings.isEmpty() ? null : drawings.get(0);
     }
 
     @Override
-    public boolean update(Drawing drawing, Long UserId) {
-        return false;
+    public List<Drawing> findByOwner(Long userId) {
+        return jdbcTemplate.query(
+                "SELECT * FROM drawings WHERE owner_id = ? AND `bin` = FALSE ORDER BY updated_at DESC",
+                (rs, rowNumber) -> mapDrawing(rs),
+                userId
+        );
     }
 
     @Override
-    public List<Drawing> findTrash(Long userId) {
-        return List.of();
+    public List<Drawing> findVisibleTo(Long userId) {
+        return jdbcTemplate.query(
+                "SELECT * FROM drawings " +
+                        "WHERE `bin` = FALSE AND (owner_id = ? OR `public` = TRUE) " +
+                        "ORDER BY updated_at DESC",
+                (rs, rowNumber) -> mapDrawing(rs),
+                userId
+        );
     }
 
     @Override
-    public boolean moveToTrash(Long drawingId, Long userId) {
-        return false;
+    public String findAuthorName(Long ownerId) {
+        List<String> names = jdbcTemplate.query(
+                "SELECT name FROM users WHERE id = ?",
+                (rs, rowNumber) -> rs.getString("name"),
+                ownerId
+        );
+        return names.isEmpty() ? null : names.get(0);
     }
 
     @Override
-    public boolean restore(Long drawingId, Long userId) {
-        return false;
+    public boolean update(Drawing drawing, Long ownerId) {
+        return jdbcTemplate.update(
+                "UPDATE drawings SET name = ?, width = ?, height = ?, object_count = ?, `json` = ? " +
+                        "WHERE id = ? AND owner_id = ? AND `bin` = FALSE",
+                drawing.getName(),
+                drawing.getWidth(),
+                drawing.getHeight(),
+                drawing.getObjectCount(),
+                drawing.getJson(),
+                drawing.getId(),
+                ownerId
+        ) == 1;
     }
 
     @Override
-    public boolean deletePermanent(Long drawingId, Long userId) {
-        return false;
+    public boolean moveToTrash(Long drawingId, Long ownerId) {
+        return jdbcTemplate.update(
+                "UPDATE drawings SET `bin` = TRUE WHERE id = ? AND owner_id = ? AND `bin` = FALSE",
+                drawingId,
+                ownerId
+        ) == 1;
     }
 
-    @Override
-    public List<DrawingVersion> findVersions(Long drawingId, Long userId) {
-        return List.of();
-    }
-
-    @Override
-    public DrawingVersion findVersion(Long drawingId, int version, Long userId) {
-        return null;
-    }
-
-    @Override
-    public boolean restoreVersion(Long drawingId, int version, Long userId) {
-        return false;
-    }
-
-    @Override
-    public boolean share(Long drawingId, Long userId, String permission) {
-        return false;
-    }
-
-    @Override
-    public boolean removeSharing(Long drawingId, Long userId) {
-        return false;
-    }
-
-    @Override
-    public List<Drawing> findSharedWithUser(Long userId) {
-        return List.of();
-    }
-
-    @Override
-    public List<Drawing> findPublic() {
-        return List.of();
-    }
-
-    @Override
-    public Long copy(Long drawingId, Long newOwnerId) {
-        return 0L;
+    private Drawing mapDrawing(java.sql.ResultSet resultSet) throws java.sql.SQLException {
+        return new Drawing(
+                resultSet.getLong("id"),
+                resultSet.getString("name"),
+                resultSet.getLong("owner_id"),
+                resultSet.getInt("width"),
+                resultSet.getInt("height"),
+                resultSet.getInt("object_count"),
+                resultSet.getString("json"),
+                resultSet.getInt("version_actual"),
+                resultSet.getBoolean("public"),
+                resultSet.getBoolean("bin"),
+                Objects.requireNonNull(resultSet.getTimestamp("created_at")).toLocalDateTime(),
+                Objects.requireNonNull(resultSet.getTimestamp("updated_at")).toLocalDateTime()
+        );
     }
 }

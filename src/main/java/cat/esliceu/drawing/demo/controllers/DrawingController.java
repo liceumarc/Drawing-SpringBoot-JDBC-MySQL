@@ -48,11 +48,11 @@ public class DrawingController {
 
     @GetMapping("/{id}")
     public String openDrawing(@PathVariable long id, HttpSession session, Model model) {
-        Drawing drawing = drawingService.getById(id);
+        Drawing drawing = drawingService.getById(id, currentUser(session));
         boolean owner = drawingService.isOwner(drawing, currentUser(session));
 
         model.addAttribute("drawing", drawing);
-        model.addAttribute("authorName", drawingService.getAuthorName(drawing.getOwner()));
+        model.addAttribute("authorName", drawingService.getAuthorName(drawing.getOwnerId()));
         model.addAttribute("mode", owner ? "edit" : "view");
         return "editor";
     }
@@ -100,7 +100,7 @@ public class DrawingController {
             return "redirect:/drawings/" + id;
         }
 
-        drawingService.getById(id); 
+        drawingService.getById(id, currentUser(session));
         Drawing copy = drawingService.create(currentUser(session), form);
         redirectAttributes.addFlashAttribute("message", "Copia enviada correctamente.");
         redirectAttributes.addFlashAttribute("createdId", copy.getId());
