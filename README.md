@@ -10,6 +10,7 @@ Drawings es una aplicación web para crear, editar y compartir dibujos en un lie
 - Deshacer, rehacer y guardar borradores localmente.
 - Visualización de los dibujos propios y de la galería.
 - Copia, actualización y eliminación de dibujos propios.
+- Papelera de dibujos borrados y eliminación definitiva con su historial.
 - Acceso a los dibujos ajenos en modo solo lectura.
 
 ## Tecnologías

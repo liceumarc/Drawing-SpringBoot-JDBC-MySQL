@@ -16,6 +16,11 @@
       th:data-mode="${mode}"
       th:data-user="${session.authenticatedUsername}"
       th:data-drawing-id="${drawing?.id}"
+      th:data-autosave-url="@{/drawings/autosave}"
+      th:data-drawing-url-prefix="@{/drawings/}"
+      th:data-version-restore-url-prefix="@{/drawings/}"
+      th:data-current-version="${drawing?.versionActual}"
+      th:data-current-version-date="${drawing?.updatedAt}"
       th:data-name="${drawing?.name}"
       th:data-width="${drawing?.width}"
       th:data-height="${drawing?.height}"
@@ -24,7 +29,7 @@
 
     <!-- Title and send buttons -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-2xl font-bold text-slate-800">
+        <h1 id="editor-title" class="text-2xl font-bold text-slate-800">
             <span th:if="${mode == 'new'}">Nuevo dibujo</span>
             <span th:if="${mode == 'edit'}" th:text="'Editar: ' + ${drawing.name}">Editar</span>
             <span th:if="${mode == 'view'}" th:text="${drawing.name}">Dibujo</span>
@@ -40,18 +45,9 @@
             <input type="hidden" id="field-objectCount" name="objectCount">
             <input type="hidden" id="field-drawingJson" name="drawingJson">
 
-            <button type="submit" th:if="${mode == 'new'}"
-                    title="Guarda este dibujo en el servidor como un dibujo nuevo"
-                    class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">
-                Enviar dibujo
-            </button>
-            <button type="submit" th:if="${mode == 'edit'}"
-                    title="Guarda los cambios en este dibujo del servidor"
-                    class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">
-                Guardar cambios
-            </button>
-            <button type="submit" th:if="${mode == 'edit'}"
-                    th:formaction="@{/drawings/{id}/copy(id=${drawing.id})}"
+            <button type="submit" id="btn-copy-drawing"
+                    th:classappend="${mode == 'new'} ? 'hidden'"
+                    th:formaction="${mode == 'edit'} ? @{/drawings/{id}/copy(id=${drawing.id})} : @{/drawings/new}"
                     title="Guarda este contenido como un dibujo nuevo y deja el original como está"
                     class="rounded-lg bg-slate-700 px-4 py-2 font-semibold text-white hover:bg-slate-800">
                 Enviar como copia
@@ -77,10 +73,43 @@
         Solo lectura. Este dibujo es de <strong th:text="${authorName}">autor</strong>.
     </p>
 
-    <!-- The draft stays in this browser; sending it to the server is explicit. -->
+    <section th:if="${isOwner}" class="mt-4 grid gap-4 rounded-2xl bg-white p-4 shadow sm:grid-cols-2">
+        <form method="post" th:action="@{/drawings/{id}/share(id=${drawing.id})}" class="space-y-2">
+            <h2 class="font-semibold text-slate-800">Compartir con un usuario</h2>
+            <label for="share-username" class="block text-sm text-slate-600">Nombre de usuario</label>
+            <input id="share-username" name="username" type="text" required
+                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <label for="share-permission" class="block text-sm text-slate-600">Permiso</label>
+            <select id="share-permission" name="permission"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <option value="read">Solo lectura</option>
+                <option value="write">Lectura y escritura</option>
+            </select>
+            <button type="submit"
+                    class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                Compartir
+            </button>
+        </form>
+
+        <form method="post" th:action="@{/drawings/{id}/visibility(id=${drawing.id})}" class="space-y-2">
+            <h2 class="font-semibold text-slate-800">Visibilidad</h2>
+            <label for="drawing-visibility" class="block text-sm text-slate-600">Quién puede ver el dibujo</label>
+            <select id="drawing-visibility" name="isPublic"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                <option value="false" th:selected="${!isPublic}">Solo usuarios con permiso</option>
+                <option value="true" th:selected="${isPublic}">Cualquier usuario autenticado</option>
+            </select>
+            <button type="submit"
+                    class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                Actualizar visibilidad
+            </button>
+        </form>
+    </section>
+
+    <!-- The browser keeps a local draft and synchronizes drawing changes automatically. -->
     <div th:if="${mode != 'view'}" class="mt-4 flex flex-wrap items-center gap-3 text-sm">
         <span id="save-status" role="status" class="text-slate-500">
-            Borrador local; pulsa Enviar para guardarlo en el servidor
+            Los cambios se guardan automáticamente en el servidor
         </span>
         <span id="dirty-badge" th:if="${mode == 'edit'}"
               class="hidden rounded bg-amber-100 px-2 py-1 text-amber-800">Cambios sin enviar al servidor</span>
@@ -197,8 +226,19 @@
 
         </aside>
     </div>
+
+    <section id="version-history" th:classappend="${mode == 'new'} ? 'hidden'"
+             class="mt-4 rounded-2xl bg-white p-4 shadow">
+        <h2 class="font-semibold text-slate-800">Historial de versiones</h2>
+        <p id="version-history-empty" class="mt-2 text-sm text-slate-500">
+            Todavía no hay versiones anteriores.
+        </p>
+        <p id="version-history-warning" class="mt-2 hidden text-sm text-amber-700" role="status"></p>
+        <ul id="version-history-list" class="mt-2 space-y-1"></ul>
+    </section>
 </main>
 
+<script id="drawing-versions" type="application/json" th:utext="${versionsJson}">[]</script>
 <script type="module" th:src="@{/js/editor/main.js}"></script>
 </body>
 </html>

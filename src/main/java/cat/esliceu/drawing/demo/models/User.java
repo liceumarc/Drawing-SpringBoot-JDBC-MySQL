@@ -8,6 +8,7 @@ public class User {
     private String password;
 
     public User(int id, String name, String username, String password) {
+        this.id = id;
         this.name = name;
         this.username = username;
         this.password = password;
@@ -20,6 +21,7 @@ public class User {
     public void setId(int id) {
         this.id = id;
     }
+
     public String getUsername() {
         return username;
     }

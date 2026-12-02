@@ -27,6 +27,7 @@ export class DrawingEditorView {
     renderAll() {
         this.renderCanvas();
         this.renderObjectList();
+        this.renderVersionHistory();
         this.renderProperties();
         this.renderTools();
         this.updateDirtyBadge();
@@ -58,6 +59,34 @@ export class DrawingEditorView {
         elements.objectsList.replaceChildren(...items);
         elements.objectsCount.textContent = `(${state.objects.length})`;
         elements.objectsEmpty.classList.toggle('hidden', state.objects.length > 0);
+    }
+
+    renderVersionHistory() {
+        const { elements, versionHistory, currentVersion, currentVersionDate, readOnly } = this.editor;
+        const entries = [...versionHistory].sort((first, second) => second.version - first.version);
+        const current = document.createElement('li');
+        current.className = 'rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700';
+        current.textContent = `Versión actual ${currentVersion} · ${formatDate(currentVersionDate)}`;
+        elements.versionHistoryList.replaceChildren(current);
+
+        for (const entry of entries) {
+            const item = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.version = String(entry.version);
+            button.className = 'w-full rounded-lg px-3 py-2 text-left text-sm text-indigo-700 hover:bg-indigo-50';
+            button.textContent = `${readOnly ? 'Ver' : 'Restaurar'} versión ${entry.version} · ${formatDate(entry.createdAt)}`;
+            item.append(button);
+            elements.versionHistoryList.append(item);
+        }
+        elements.versionHistoryEmpty.classList.toggle('hidden', entries.length > 0);
+        elements.versionHistoryWarning.classList.toggle(
+            'hidden',
+            this.editor.invalidVersionCount === 0,
+        );
+        elements.versionHistoryWarning.textContent = this.editor.invalidVersionCount > 0
+            ? `No se pudieron cargar ${this.editor.invalidVersionCount} versión(es) con formato no válido. El editor sigue disponible.`
+            : '';
     }
 
     buildListItem(shape) {
@@ -224,4 +253,12 @@ function setField(input, value) {
     if (input.value !== text) {
         input.value = text;
     }
+}
+
+function formatDate(value) {
+    if (!value) {
+        return 'fecha no disponible';
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString('es-ES');
 }

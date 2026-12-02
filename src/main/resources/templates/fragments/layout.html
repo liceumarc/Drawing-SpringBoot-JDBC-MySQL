@@ -23,6 +23,9 @@
             <a th:href="@{/drawings/gallery}"
                class="rounded px-3 py-2 hover:bg-indigo-500"
                th:classappend="${active == 'gallery'} ? 'bg-indigo-800'">Galería</a>
+            <a th:href="@{/drawings/trash}"
+               class="rounded px-3 py-2 hover:bg-indigo-500"
+               th:classappend="${active == 'trash'} ? 'bg-indigo-800'">Papelera</a>
             <a th:href="@{/drawings/new}"
                class="rounded px-3 py-2 hover:bg-indigo-500"
                th:classappend="${active == 'new'} ? 'bg-indigo-800'">Nuevo dibujo</a>

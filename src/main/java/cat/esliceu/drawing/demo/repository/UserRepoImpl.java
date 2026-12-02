@@ -19,8 +19,8 @@ public class UserRepoImpl implements UserRepo {
             return jdbcTemplate.queryForObject("SELECT * FROM users WHERE username = ?",
                     (rs, rn) -> new User(
                             rs.getInt("id"),
-                            rs.getString("username"),
                             rs.getString("name"),
+                            rs.getString("username"),
                             rs.getString("password")
                     ), username
             );
@@ -35,8 +35,8 @@ public class UserRepoImpl implements UserRepo {
              jdbcTemplate.queryForObject("SELECT * FROM users WHERE username = ?",
                     (rs, rn) -> new User(
                             rs.getInt("id"),
-                            rs.getString("username"),
                             rs.getString("name"),
+                            rs.getString("username"),
                             rs.getString("password")
                     ), username
             );

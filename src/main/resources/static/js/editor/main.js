@@ -17,7 +17,8 @@ const DEFAULT_WIDTH = 800;
 const DEFAULT_HEIGHT = 600;
 const MIN_CANVAS_SIZE = 100;
 const MAX_CANVAS_SIZE = 2000;
-const MAX_HISTORY_ENTRIES = 4;
+const MAX_HISTORY_ENTRIES = 20;
+const SERVER_SAVE_DELAY = 1000;
 const TOOLS = Object.freeze(['select', 'circle', 'square', 'triangle', 'star', 'freehand']);
 
 class DrawingEditor {
@@ -25,6 +26,23 @@ class DrawingEditor {
         this.root = element;
         this.mode = element.dataset.mode;
         this.readOnly = this.mode === 'view';
+        this.drawingId = element.dataset.drawingId || '';
+        this.autoSaveUrl = element.dataset.autosaveUrl;
+        this.drawingUrlPrefix = element.dataset.drawingUrlPrefix;
+        this.autoSaveTimer = null;
+        this.autoSaveInProgress = false;
+        this.autoSaveQueued = false;
+        this.autoSavePromise = null;
+        const currentVersion = Number(element.dataset.currentVersion);
+        this.currentVersion = Number.isInteger(currentVersion) && currentVersion > 0
+            ? currentVersion
+            : 1;
+        this.currentVersionDate = element.dataset.currentVersionDate || '';
+        const parsedVersionHistory = parseVersionHistory(
+            requireElement('drawing-versions').textContent,
+        );
+        this.versionHistory = parsedVersionHistory.entries;
+        this.invalidVersionCount = parsedVersionHistory.invalidCount;
         this.storageKey = draftKey(element.dataset.user, element.dataset.drawingId || null);
         this.serverContent = {
             name: element.dataset.name || '',
@@ -64,20 +82,29 @@ class DrawingEditor {
                 ? 'Dibujo guardado en el servidor'
                 : this.draft
                     ? 'Borrador recuperado de este navegador'
-                    : 'Los cambios se guardan en este navegador',
+                    : 'Los cambios se guardan automáticamente en el servidor',
         );
+        if (this.hasUnsavedServerChanges()) {
+            this.scheduleAutoSave();
+        }
     }
 
     collectElements() {
         return {
             canvasInfo: requireElement('canvas-info'),
+            title: requireElement('editor-title'),
             name: requireElement('drawing-name'),
             width: requireElement('canvas-width'),
             height: requireElement('canvas-height'),
             objectsList: requireElement('objects-list'),
             objectsCount: requireElement('objects-count'),
             objectsEmpty: requireElement('objects-empty'),
+            versionHistory: requireElement('version-history'),
+            versionHistoryEmpty: requireElement('version-history-empty'),
+            versionHistoryWarning: requireElement('version-history-warning'),
+            versionHistoryList: requireElement('version-history-list'),
             form: this.readOnly ? null : requireElement('send-form'),
+            copyButton: this.readOnly ? null : requireElement('btn-copy-drawing'),
             status: this.readOnly ? null : requireElement('save-status'),
             dirtyBadge: document.getElementById('dirty-badge'),
             discardButton: this.readOnly ? null : requireElement('btn-discard'),
@@ -154,6 +181,10 @@ class DrawingEditor {
     }
 
     bindEvents() {
+        this.elements.versionHistoryList.addEventListener(
+            'click',
+            (event) => this.onVersionHistoryClick(event),
+        );
         if (this.readOnly) {
             return;
         }
@@ -282,6 +313,38 @@ class DrawingEditor {
         this.selectShapeFromList(id);
     }
 
+    onVersionHistoryClick(event) {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+        const button = event.target.closest('button[data-version]');
+        if (!button) {
+            return;
+        }
+        const version = Number(button.dataset.version);
+        if (this.readOnly) {
+            this.previewVersion(version);
+            return;
+        }
+        this.restoreVersion(version);
+    }
+
+    previewVersion(version) {
+        const entry = this.versionHistory.find((item) => item.version === version);
+        if (!entry) {
+            return;
+        }
+        const snapshot = parseVersionSnapshot(entry.json);
+        this.state.name = snapshot.name;
+        this.state.width = toSize(snapshot.width, this.state.width);
+        this.state.height = toSize(snapshot.height, this.state.height);
+        this.state.objects = sanitizeShapes(JSON.parse(snapshot.drawingJson));
+        this.state.selectedId = null;
+        this.view.syncInputs();
+        this.view.renderAll();
+        this.elements.title.textContent = `Versión ${version}: ${this.state.name}`;
+    }
+
     selectShapeFromList(id) {
         this.commitPendingEdit();
         this.state.selectedId = id;
@@ -318,6 +381,8 @@ class DrawingEditor {
             return;
         }
 
+        window.clearTimeout(this.autoSaveTimer);
+        this.autoSaveTimer = null;
         clearDraft(this.storageKey);
         this.state = {
             ...this.serverContent,
@@ -471,12 +536,12 @@ class DrawingEditor {
         requireElement('field-objectCount').value = String(this.state.objects.length);
         requireElement('field-drawingJson').value = JSON.stringify(this.state.objects);
         this.persist();
-        this.view.updateStatus('Enviando el dibujo al servidor…');
+        this.view.updateStatus('Creando una copia del dibujo…');
     }
 
     persist() {
         if (this.readOnly) {
-            return;
+            return false;
         }
         const saved = saveDraft(this.storageKey, {
             ...this.snapshot(),
@@ -487,8 +552,220 @@ class DrawingEditor {
             historyIndex: this.history.index,
         });
         if (saved) {
-            this.view.updateStatus('Borrador guardado en este navegador');
+            if (this.hasUnsavedServerChanges()) {
+                this.view.updateStatus('Borrador guardado en este navegador');
+                this.scheduleAutoSave();
+            } else {
+                this.view.updateStatus('Dibujo guardado en el servidor');
+            }
         }
+        return saved;
+    }
+
+    hasUnsavedServerChanges() {
+        return JSON.stringify(this.snapshot()) !== JSON.stringify(this.serverContent);
+    }
+
+    scheduleAutoSave() {
+        if (this.readOnly || !this.hasUnsavedServerChanges()) {
+            return;
+        }
+        window.clearTimeout(this.autoSaveTimer);
+        this.autoSaveTimer = window.setTimeout(() => {
+            this.autoSaveTimer = null;
+            this.autoSavePromise = this.saveToServer().finally(() => {
+                this.autoSavePromise = null;
+            });
+        }, SERVER_SAVE_DELAY);
+    }
+
+    async saveToServer() {
+        if (this.autoSaveInProgress) {
+            this.autoSaveQueued = true;
+            return false;
+        }
+        if (!this.hasUnsavedServerChanges()) {
+            return true;
+        }
+
+        const snapshot = this.snapshot();
+        const formData = new FormData();
+        formData.append('name', snapshot.name);
+        formData.append('width', String(snapshot.width));
+        formData.append('height', String(snapshot.height));
+        formData.append('objectCount', String(snapshot.objects.length));
+        formData.append('drawingJson', JSON.stringify(snapshot.objects));
+        if (this.drawingId) {
+            formData.append('drawingId', this.drawingId);
+        }
+
+        this.autoSaveInProgress = true;
+        let saveFailed = false;
+        try {
+            const response = await fetch(this.autoSaveUrl, {
+                method: 'POST',
+                body: formData,
+            });
+            if (!response.ok) {
+                throw new Error(await response.text() || 'No se pudo guardar el dibujo en el servidor.');
+            }
+
+            const savedDrawing = await response.json();
+            if (!Number.isSafeInteger(savedDrawing.id)
+                    || savedDrawing.id <= 0
+                    || typeof savedDrawing.name !== 'string'
+                    || !Number.isInteger(savedDrawing.version)
+                    || savedDrawing.version < 1
+                    || typeof savedDrawing.updatedAt !== 'string') {
+                throw new Error('El servidor devolvió una respuesta de guardado no válida.');
+            }
+
+            const isNewDrawing = !this.drawingId;
+            const previousStorageKey = isNewDrawing ? this.storageKey : null;
+            if (!isNewDrawing) {
+                this.addCurrentVersionToHistory();
+            }
+            this.drawingId = String(savedDrawing.id);
+            this.root.dataset.drawingId = this.drawingId;
+            this.root.dataset.name = savedDrawing.name;
+            this.currentVersion = savedDrawing.version;
+            this.currentVersionDate = savedDrawing.updatedAt;
+            this.root.dataset.currentVersion = String(this.currentVersion);
+            this.root.dataset.currentVersionDate = this.currentVersionDate;
+
+            if (isNewDrawing) {
+                this.storageKey = draftKey(this.root.dataset.user, this.drawingId);
+                this.activateSavedDrawing(savedDrawing);
+            }
+            if (this.state.name === snapshot.name) {
+                this.state.name = savedDrawing.name;
+                this.elements.name.value = savedDrawing.name;
+            }
+
+            this.serverContent = this.cleanSnapshot({
+                ...snapshot,
+                name: savedDrawing.name,
+            });
+            const draftSaved = this.persist();
+            if (isNewDrawing && draftSaved) {
+                clearDraft(previousStorageKey);
+            }
+            this.view.updateDirtyBadge();
+            this.view.updateStatus(
+                this.hasUnsavedServerChanges()
+                    ? 'Hay cambios recientes pendientes de guardar'
+                    : 'Dibujo guardado en el servidor',
+            );
+            this.view.renderVersionHistory();
+            return true;
+        } catch (error) {
+            saveFailed = true;
+            this.view.updateStatus(error instanceof Error
+                ? `No se pudo guardar: ${error.message}`
+                : 'No se pudo guardar el dibujo en el servidor.');
+            return false;
+        } finally {
+            this.autoSaveInProgress = false;
+            if (this.autoSaveQueued || (!saveFailed && this.hasUnsavedServerChanges())) {
+                this.autoSaveQueued = false;
+                this.scheduleAutoSave();
+            }
+        }
+    }
+
+    addCurrentVersionToHistory() {
+        const json = JSON.stringify({
+            ...this.serverContent,
+            drawingJson: JSON.stringify(this.serverContent.objects),
+        });
+        this.versionHistory = this.versionHistory.filter(
+            (entry) => entry.version !== this.currentVersion,
+        );
+        this.versionHistory.push({
+            version: this.currentVersion,
+            createdAt: this.currentVersionDate,
+            json,
+        });
+    }
+
+    async restoreVersion(version) {
+        const selectedVersion = this.versionHistory.find((entry) => entry.version === version);
+        if (!selectedVersion || !this.drawingId) {
+            return;
+        }
+
+        window.clearTimeout(this.autoSaveTimer);
+        this.autoSaveTimer = null;
+        if (this.autoSavePromise) {
+            await this.autoSavePromise;
+        }
+        if (this.hasUnsavedServerChanges() && !(await this.saveToServer())) {
+            return;
+        }
+        window.clearTimeout(this.autoSaveTimer);
+        this.autoSaveTimer = null;
+
+        const formData = new FormData();
+        formData.append('version', String(version));
+        this.view.updateStatus(`Restaurando la versión ${version}…`);
+        try {
+            const response = await fetch(
+                `${this.root.dataset.versionRestoreUrlPrefix}${this.drawingId}/versions/restore`,
+                {
+                    method: 'POST',
+                    body: formData,
+                },
+            );
+            if (!response.ok) {
+                throw new Error(await response.text() || 'No se pudo restaurar la versión.');
+            }
+
+            const restored = await response.json();
+            if (restored.id !== Number(this.drawingId)
+                    || !Number.isInteger(restored.version)
+                    || typeof restored.updatedAt !== 'string'
+                    || typeof restored.drawingJson !== 'string') {
+                throw new Error('El servidor devolvió una respuesta de restauración no válida.');
+            }
+
+            this.addCurrentVersionToHistory();
+            this.state.name = restored.name;
+            this.state.width = toSize(restored.width, this.state.width);
+            this.state.height = toSize(restored.height, this.state.height);
+            this.state.objects = sanitizeShapes(JSON.parse(restored.drawingJson));
+            this.state.selectedId = null;
+            this.currentVersion = restored.version;
+            this.currentVersionDate = restored.updatedAt;
+            this.serverContent = this.snapshot();
+            this.elements.name.value = this.state.name;
+            this.root.dataset.name = this.state.name;
+            this.root.dataset.currentVersion = String(this.currentVersion);
+            this.root.dataset.currentVersionDate = this.currentVersionDate;
+            this.view.syncInputs();
+            addSnapshot(this.history, this.snapshot(), MAX_HISTORY_ENTRIES);
+            this.persist();
+            this.view.renderAll();
+            this.view.updateStatus(`Se ha restaurado la versión ${version}`);
+        } catch (error) {
+            this.view.updateStatus(error instanceof Error
+                ? `No se pudo restaurar: ${error.message}`
+                : 'No se pudo restaurar la versión.');
+        }
+    }
+
+    activateSavedDrawing(savedDrawing) {
+        const drawingUrl = `${this.drawingUrlPrefix}${this.drawingId}`;
+        this.mode = 'edit';
+        this.root.dataset.mode = this.mode;
+        this.elements.versionHistory.classList.remove('hidden');
+        this.elements.title.textContent = `Editar: ${savedDrawing.name}`;
+        this.elements.form.action = drawingUrl;
+        this.elements.copyButton.formAction = `${drawingUrl}/copy`;
+        this.elements.copyButton.classList.remove('hidden');
+        this.elements.discardButton.textContent = 'Descartar cambios';
+        this.elements.discardButton.title =
+            'Borra el borrador de este navegador y vuelve a la versión guardada en el servidor';
+        window.history.replaceState(null, '', drawingUrl);
     }
 
     selectedShape() {
@@ -519,6 +796,52 @@ function parseObjects(text) {
         console.warn('No se pudo leer el contenido enviado por el servidor.', error);
         return [];
     }
+}
+
+function parseVersionHistory(value) {
+    let history;
+    try {
+        history = JSON.parse(value);
+    } catch (error) {
+        console.error('No se pudo interpretar el historial de versiones incrustado.', error);
+        return { entries: [], invalidCount: 1 };
+    }
+    if (!Array.isArray(history)) {
+        console.error('El historial de versiones incrustado no es una lista.');
+        return { entries: [], invalidCount: 1 };
+    }
+    const entries = [];
+    let invalidCount = 0;
+    for (const entry of history) {
+        try {
+            if (!entry || !Number.isInteger(entry.version) || entry.version < 1
+                    || typeof entry.createdAt !== 'string'
+                    || typeof entry.json !== 'string') {
+                throw new Error('La entrada tiene campos no válidos.');
+            }
+            parseVersionSnapshot(entry.json);
+            entries.push(entry);
+        } catch (error) {
+            invalidCount += 1;
+            console.error('Se omitió una entrada de historial que no se puede restaurar.', error);
+        }
+    }
+    return { entries, invalidCount };
+}
+
+function parseVersionSnapshot(value) {
+    let snapshot;
+    try {
+        snapshot = JSON.parse(value);
+    } catch {
+        throw new Error('Una versión del historial no contiene JSON válido.');
+    }
+    if (!snapshot || typeof snapshot !== 'object'
+            || typeof snapshot.name !== 'string'
+            || typeof snapshot.drawingJson !== 'string') {
+        throw new Error('Una versión del historial tiene un formato no válido.');
+    }
+    return snapshot;
 }
 
 function toSize(value, fallback) {
