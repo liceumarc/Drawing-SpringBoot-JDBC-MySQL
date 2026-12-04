@@ -146,10 +146,10 @@ public class DrawingRepoImpl implements DrawingRepo {
         List<String> permissions = jdbcTemplate.query(
                 "SELECT CASE " +
                         "WHEN d.owner_id = ? THEN 'owner' " +
-                        "WHEN EXISTS (SELECT 1 FROM images_shared s WHERE s.drawing_id = d.id " +
-                        "AND s.user_id = ? AND s.permission = 'write') THEN 'write' " +
-                        "WHEN d.`public` = TRUE OR EXISTS (SELECT 1 FROM images_shared s " +
-                        "WHERE s.drawing_id = d.id AND s.user_id = ?) THEN 'read' " +
+                        "WHEN EXISTS (SELECT 1 FROM images_shared s WHERE s.drawing_id = d.id AND s.user_id = ? AND s.permission = 'write')" +
+                        "THEN 'write' " +
+                        "WHEN d.`public` = TRUE OR EXISTS (SELECT 1 FROM images_shared s WHERE s.drawing_id = d.id AND s.user_id = ?) " +
+                        "THEN 'read' " +
                         "ELSE NULL END AS permission " +
                         "FROM drawings d WHERE d.id = ? AND d.`bin` = FALSE " +
                         "AND (d.owner_id = ? OR d.`public` = TRUE OR EXISTS (" +
