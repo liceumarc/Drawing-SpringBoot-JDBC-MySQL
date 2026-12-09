@@ -54,6 +54,20 @@
             </button>
         </form>
 
+        <form th:if="${mode == 'view'}"
+              th:action="@{/drawings/{id}/copy(id=${drawing.id})}" method="post"
+              class="flex flex-wrap gap-2">
+            <input type="hidden" name="name" th:value="${drawing.name}">
+            <input type="hidden" name="width" th:value="${drawing.width}">
+            <input type="hidden" name="height" th:value="${drawing.height}">
+            <input type="hidden" name="objectCount" th:value="${drawing.objectCount}">
+            <input type="hidden" name="drawingJson" th:value="${drawing.json}">
+            <button type="submit"
+                    class="rounded-lg bg-slate-700 px-4 py-2 font-semibold text-white hover:bg-slate-800">
+                Copiar dibujo
+            </button>
+        </form>
+
         <a th:if="${mode == 'view'}" th:href="@{/drawings/gallery}"
            class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">
             Volver a la galería

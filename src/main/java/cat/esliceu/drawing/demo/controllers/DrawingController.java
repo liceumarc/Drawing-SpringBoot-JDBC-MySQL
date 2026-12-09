@@ -250,6 +250,7 @@ public class DrawingController {
                         @RequestParam String permission,
                         HttpSession session,
                         RedirectAttributes redirectAttributes) {
+
         if (!"read".equals(permission) && !"write".equals(permission)) {
             redirectAttributes.addFlashAttribute("errorMessage", "El permiso debe ser de lectura o escritura.");
             return "redirect:/drawings/" + id;

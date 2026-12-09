@@ -49,7 +49,7 @@
                         <a th:href="@{/drawings/{id}(id=${entry.drawing.id})}"
                            class="rounded bg-indigo-600 px-3 py-1.5 text-white hover:bg-indigo-700"
                            th:text="${entry.canEdit} ? 'Editar dibujo' : 'Ver dibujo'">Ver dibujo</a>
-                        <form th:if="${entry.canEdit}"
+                        <form th:if="${entry.mine}"
                               th:action="@{/drawings/{id}/delete(id=${entry.drawing.id})}" method="post"
                               onsubmit="return confirm('¿Seguro que quieres borrar este dibujo?')">
                             <input type="hidden" name="from" value="gallery">

@@ -136,7 +136,8 @@ CREATE TABLE IF NOT EXISTS images_shared (
   s’hagin compartit directament amb ell.
 
 - Hi haurà un sistema de permisos (lectura/escriptura) sobre cada imatge compartida.
-  Els usuaris que tinguin permís d’escriptura podran esborrar i modificar la imatge.
+  Els usuaris que tinguin permís d’escriptura podran modificar la imatge, però només
+  el propietari la podrà esborrar.
 
 - Només podran compartir les imatges els “propietaris” de les imatges. És a dir, un
   usuari no podrà compartir amb altres usuaris una imatge que no sigui seva.

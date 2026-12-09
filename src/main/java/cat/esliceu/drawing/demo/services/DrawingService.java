@@ -109,6 +109,7 @@ public class DrawingService {
     public Drawing update(long id, String username, DrawingForm form) {
         Drawing drawing = getById(id, username);
         Long userId = getUserId(username);
+
         if (!canEdit(drawing.getId(), userId)) {
             throw new DrawingAccessDeniedException(id, username);
         }
@@ -158,7 +159,7 @@ public class DrawingService {
     public void delete(long id, String username) {
         Drawing drawing = getById(id, username);
         Long userId = getUserId(username);
-        if (!canEdit(id, userId)) {
+        if (!isOwner(drawing, userId)) {
             throw new DrawingAccessDeniedException(id, username);
         }
         if (!drawingRepo.moveToTrash(id, drawing.getOwnerId())) {
@@ -201,6 +202,7 @@ public class DrawingService {
 
     public void setPublic(long drawingId, String ownerUsername, boolean isPublic) {
         Drawing drawing = getOwnedDrawing(drawingId, ownerUsername);
+
         if (drawing.isPublic() != isPublic
                 && !drawingRepo.setPublic(drawingId, drawing.getOwnerId(), isPublic)) {
             throw new DrawingNotFoundException(drawingId);
